@@ -31,7 +31,7 @@ import {
 } from '../utils/invoiceDuesSorting';
 import { EmptyOrFirstBill } from '../components/FirstBillEmptyState';
 import { useCompanyHasInvoice } from '../features/firstInvoiceTour/useCompanyHasInvoice';
-import { DUES_EMPTY_FILTERED } from '../utils/salesEmptyMessages';
+import { BILLS_TO_PAY_EMPTY_FILTERED, DUES_EMPTY_FILTERED } from '../utils/salesEmptyMessages';
 import { isFirstRun } from '../utils/getStarted';
 
 const DUE_WINDOW_OPTIONS: { value: DueFilterMode; label: string }[] = [
@@ -169,7 +169,7 @@ export default function InvoiceDuesPage() {
       } catch (err) {
         if (!cancelled) {
           // The first load shows only the message, so no toast (#1778).
-          setError(fail(err, 'Unable to load due invoices', keepRows) ?? '');
+          setError(fail(err, toPay ? 'Unable to load bills to pay' : 'Unable to load due invoices', keepRows) ?? '');
           if (!keepRows) {
             setItems([]);
             setTotal(0);
@@ -316,7 +316,7 @@ export default function InvoiceDuesPage() {
         metrics={failed ? null : (
           <>
             <Metric label="Visible outstanding" value={formatCurrency(outstandingTotal, currencyCode)} />
-            <Metric label="Invoices on page" value={items.length} />
+            <Metric label={toPay ? 'Bills on page' : 'Invoices on page'} value={items.length} />
           </>
         )}
         actions={(
@@ -351,7 +351,7 @@ export default function InvoiceDuesPage() {
         )}
       >
         <div className="field">
-          <label htmlFor="dues-sort">Sort invoices</label>
+          <label htmlFor="dues-sort">{toPay ? 'Sort bills' : 'Sort invoices'}</label>
           <select
             id="dues-sort"
             className="input"
@@ -373,7 +373,7 @@ export default function InvoiceDuesPage() {
             className="input"
             type="text"
             value={searchDraft}
-            placeholder="Invoice number or ledger"
+            placeholder={toPay ? 'Bill number or supplier' : 'Invoice number or ledger'}
             onChange={(event) => setSearchDraft(event.target.value)}
             onKeyDown={(event) => {
               if (event.key === 'Enter') {
@@ -453,7 +453,7 @@ export default function InvoiceDuesPage() {
         <article className="panel stack" {...(showFirstRun ? {} : { role: 'tabpanel', id: tabPanelId(tab), 'aria-labelledby': tabId(tab) })}>
           {!showFirstRun ? <div className="panel__header">
             <div>
-              <p className="eyebrow">Invoices</p>
+              <p className="eyebrow">{toPay ? 'Bills' : 'Invoices'}</p>
               <h2 className="nav-panel__title">Due list</h2>
             </div>
             <div className="button-row">
@@ -486,7 +486,7 @@ export default function InvoiceDuesPage() {
 
           <div className="invoice-list">
             {loading ? (
-              <LoadingState message="Loading due invoices..." />
+              <LoadingState message={toPay ? 'Loading bills to pay...' : 'Loading due invoices...'} />
             ) : failed ? (
               <LoadFailed page="dues" reason={reason} onRetry={retry} />
             ) : items.length === 0 ? (
@@ -494,7 +494,7 @@ export default function InvoiceDuesPage() {
                 firstRun={showFirstRun}
                 page="dues"
                 onFinish={() => navigate('/invoices')}
-                message={DUES_EMPTY_FILTERED}
+                message={toPay ? BILLS_TO_PAY_EMPTY_FILTERED : DUES_EMPTY_FILTERED}
               />
             ) : null}
             {!loading && !failed

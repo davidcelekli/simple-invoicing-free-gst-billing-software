@@ -57,7 +57,7 @@ The **Bills to pay** tab lists your active purchase invoices with money still ow
 
 - The amount to pay is the bill total, less the supplier's credit notes, less payments **allocated to that bill** and TDS you deducted on them. A payment you have not allocated does not reduce it, and neither does an opening balance.
 - A bill with no due date counts as due on its invoice date.
-- If the supplier also owes you, the row notes the net position. The bill stays listed in full, because it still has a due date.
+- If the supplier also owes you, the row says how much, and who owes whom once all unpaid bills between you are counted. Opening balances and unallocated payments are not in that figure. The bill stays listed in full, because it still has a due date.
 - To record a payment, click the supplier's name to open their ledger and [allocate the payment to the bill](./cash-bank#record-a-payment).
 - There are no reminder buttons here. **Send reminders to all** only ever emails customers.
 - **Export CSV** downloads the current page: supplier, both invoice numbers, dates, total and amount due.

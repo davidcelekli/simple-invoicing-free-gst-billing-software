@@ -81,7 +81,7 @@ test('Bills to pay lists the supplier bills, keeps the choice in the address and
       '/api/marketplace/connection': { status: 'disconnected' },
       '/api/ledgers': { items: [], total: 0, total_pages: 1 },
       '/api/invoices': { items: [sale], total: 1, total_pages: 1 },
-      '/api/invoices/dues': { items: [due], total: 1, total_pages: 1 },
+      '/api/invoices/dues': url.searchParams.get('search') ? { items: [], total: 0, total_pages: 1 } : { items: [due], total: 1, total_pages: 1 },
       '/api/invoices/dues/ageing': {
         as_of_date: '2026-04-16', total_invoice_count: 1, total_remaining: due.total_amount,
         buckets: [{ key: '31_60', label: '31 to 60 days overdue', invoice_count: 1, total_remaining: due.total_amount }],
@@ -100,6 +100,10 @@ test('Bills to pay lists the supplier bills, keeps the choice in the address and
   await expect(page.getByLabel('Payables ageing summary')).toContainText('₹40,000.00');
   await expect(page).toHaveURL(/\?sort=amount-desc&tab=payable$/);
   await expect(page.getByText(/WhatsApp|Payment received|Send reminders/)).toHaveCount(0);
+
+  await page.getByPlaceholder('Bill number or supplier').fill('nobody');
+  await page.getByRole('button', { name: 'Apply search' }).click();
+  await expect(page.getByText('No bills match your due filters.')).toBeVisible();
 
   await page.reload();
   await expect(row).toContainText('₹40,000.00 to pay');

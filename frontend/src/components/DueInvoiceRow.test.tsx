@@ -175,6 +175,18 @@ describe('DueInvoiceRow', () => {
     expect(html).not.toContain('overdue-badge');
   });
 
+  test.each([
+    ['sales', 3, ' · due 01-12-2026 · Due in 3 days'],
+    ['purchase', 3, ' · due 01-12-2026 · Due in 3 days'],
+    ['sales', 0, ' · due 01-12-2026 · Due today'],
+    ['purchase', 0, ' · due 01-12-2026 · Due today'],
+    ['sales', -3, ' · due 01-12-2026 3 days overdue'],
+    ['purchase', -3, ' · due 01-12-2026 3 days overdue'],
+  ] as const)('%s, due in %i days: reads "%s"', (voucher_type, due_in_days, text) => {
+    const html = render(invoice({ voucher_type, due_in_days, due_date: '2026-12-01' }));
+    expect(html.replace(/<[^>]+>/g, '')).toContain(`INV-2026-012${text}`);
+  });
+
   test("a supplier's bill: what is left to pay, their own number, how late, and nobody to remind", () => {
     const html = render(invoice({
       voucher_type: 'purchase',
@@ -197,11 +209,20 @@ describe('DueInvoiceRow', () => {
   });
 
   test.each([
-    { net: -13, text: 'This party also owes you ₹600.00 (net ₹13.00 payable)' },
-    { net: 87, text: 'This party also owes you ₹700.00 (net ₹87.00 receivable)' },
-  ])('a supplier who also owes you: $text', ({ net, text }) => {
-    const html = render(invoice({ voucher_type: 'purchase', ledger_payable_amount: 613, ledger_net_receivable: net }));
-    expect(html).toContain(text);
+    { payable: 613, net: -13, text: 'Demo Traders also owes you ₹600.00, so you owe ₹13.00 in all.' },
+    { payable: 613, net: 87, text: 'Demo Traders also owes you ₹700.00, so they owe you ₹87.00 in all.' },
+    { payable: 613, net: 0, text: 'Demo Traders also owes you ₹613.00, so in all you are even.' },
+    // Another unpaid bill of ₹1,000.00 from the same supplier counts too.
+    { payable: 1613, net: -1013, text: 'Demo Traders also owes you ₹600.00, so you owe ₹1,013.00 in all.' },
+  ])('a supplier who also owes you: $text', ({ payable, net, text }) => {
+    const html = render(invoice({ voucher_type: 'purchase', ledger_payable_amount: payable, ledger_net_receivable: net }));
+    expect(html).toContain(`>${text}<`);
+    expect(html).not.toMatch(/receivable|payable/);
+  });
+
+  test('a supplier with no name saved is called this party', () => {
+    const html = render(invoice({ voucher_type: 'purchase', ledger_name: null, ledger_payable_amount: 613, ledger_net_receivable: -13 }));
+    expect(html).toContain('>This party also owes you ₹600.00, so you owe ₹13.00 in all.<');
   });
 
   test('a customer you also owe keeps the same line', () => {

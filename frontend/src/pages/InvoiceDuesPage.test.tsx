@@ -20,6 +20,10 @@ function render(location: string) {
 
 const selectedTab = (html: string) => html.match(/aria-selected="true"[^>]*>([^<]+)</)?.[1];
 
+// The same four places on each tab, and what loads under them.
+const CUSTOMER_WORDS = ['>Sort invoices<', '>Invoices on page<', 'placeholder="Invoice number or ledger"', '<p class="eyebrow">Invoices</p><h2 class="nav-panel__title">Due list<', 'Loading due invoices...'];
+const BILL_WORDS = ['>Sort bills<', '>Bills on page<', 'placeholder="Bill number or supplier"', '<p class="eyebrow">Bills</p><h2 class="nav-panel__title">Due list<', 'Loading bills to pay...'];
+
 describe('Dues tabs', () => {
   it.each(['/invoice-dues', '/invoice-dues?tab=other', '/invoice-dues?sort=amount-desc'])('%s shows what customers owe', (location) => {
     const html = render(location);
@@ -27,6 +31,8 @@ describe('Dues tabs', () => {
     expect(html).toContain('Receivables ageing');
     expect(html).toContain('Send reminders to all');
     expect(html).toContain('Customer name: A–Z');
+    for (const words of CUSTOMER_WORDS) expect(html).toContain(words);
+    for (const words of BILL_WORDS) expect(html).not.toContain(words);
   });
 
   it('?tab=payable shows the bills to pay, with nobody to remind', () => {
@@ -36,6 +42,8 @@ describe('Dues tabs', () => {
     expect(html).toContain('Supplier name: A–Z');
     expect(html).toContain('Export CSV');
     expect(html).not.toContain('Send reminders to all');
+    for (const words of BILL_WORDS) expect(html).toContain(words);
+    for (const words of CUSTOMER_WORDS) expect(html).not.toContain(words);
   });
 
   it('asks the server for purchases on that tab only', async () => {

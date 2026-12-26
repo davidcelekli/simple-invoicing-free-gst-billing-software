@@ -9,6 +9,7 @@ export const CHALLANS_EMPTY_NO_CHALLANS =
 export const QUOTATIONS_EMPTY_NO_QUOTATIONS =
   'No quotations yet. A quotation or proforma invoice is an offer: it moves no stock and reaches no report until you convert it to an invoice.';
 export const DUES_EMPTY_FILTERED = 'No invoices match your due filters. Try adjusting the due window or search.';
+export const BILLS_TO_PAY_EMPTY_FILTERED = 'No bills match your due filters. Try adjusting the due window or search.';
 export const LIST_EMPTY_FILTERED = 'Nothing matches these filters. Try a different status or search.';
 
 /** The Ledgers page with no ledger and no search: plain words, not "ledger" (#1777). */

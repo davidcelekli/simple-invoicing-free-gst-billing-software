@@ -14,6 +14,13 @@ interface DueInvoiceRowProps {
   onRecordPayment: (invoice: Invoice) => void;
 }
 
+/** Who owes whom once every unpaid bill between the two, both ways, is counted. */
+function netInWords(net: number, currencyCode: string): string {
+  if (Math.abs(net) < 0.005) return 'in all you are even';
+  const amount = formatCurrency(Math.abs(net), currencyCode);
+  return net < 0 ? `you owe ${amount} in all` : `they owe you ${amount} in all`;
+}
+
 /**
  * One bill on the Dues page. It leads with the customer and the amount still
  * due (outstanding_amount), not the bill total, and gives one obvious next
@@ -64,7 +71,7 @@ export default function DueInvoiceRow({ invoice, currencyCode, onPreview, onReco
           {toPay && invoice.supplier_invoice_number ? ` · Supplier's bill ${invoice.supplier_invoice_number}` : null}
           {' · due '}
           {formatInvoiceDateLabel(invoice.due_date)}
-          {' '}
+          {overdue ? ' ' : ' · '}
           {overdue ? <OverdueBadge invoice={invoice} voucherType={invoice.voucher_type} /> : <span className="table-subtext">{dueBadgeLabel(invoice.due_in_days)}</span>}
         </span>
         <span className="invoice-row__price">{formatCurrency(invoice.outstanding_amount, currency)} {toPay ? 'to pay' : 'due'}</span>
@@ -83,9 +90,15 @@ export default function DueInvoiceRow({ invoice, currencyCode, onPreview, onReco
         ) : null}
         {otherSide >= 0.005 ? (
           <span className="table-subtext">
-            {toPay ? 'This party also owes you' : 'You also owe this party'} {formatCurrency(otherSide, currencyCode)} (net{' '}
-            {formatCurrency(Math.abs(ledgerNet), currencyCode)}{' '}
-            {ledgerNet > 0 ? 'receivable' : 'payable'})
+            {toPay ? (
+              `${invoice.ledger_name || 'This party'} also owes you ${formatCurrency(otherSide, currencyCode)}, so ${netInWords(ledgerNet, currencyCode)}.`
+            ) : (
+              <>
+                You also owe this party {formatCurrency(otherSide, currencyCode)} (net{' '}
+                {formatCurrency(Math.abs(ledgerNet), currencyCode)}{' '}
+                {ledgerNet > 0 ? 'receivable' : 'payable'})
+              </>
+            )}
           </span>
         ) : null}
       </div>
