@@ -3,6 +3,8 @@ import { isOverdueInvoice, overdueLabel, type OverdueInvoiceInput } from '../uti
 
 interface OverdueBadgeProps {
   invoice: OverdueInvoiceInput;
+  /** Which bills can be overdue here: sales, unless the list is of supplier bills. */
+  voucherType?: string;
 }
 
 /**
@@ -10,8 +12,8 @@ interface OverdueBadgeProps {
  * the invoice is actually overdue, so call sites need no gating of their own.
  * The clock icon and the day count keep it distinct from the Cancelled badge.
  */
-export default function OverdueBadge({ invoice }: OverdueBadgeProps) {
-  if (!isOverdueInvoice(invoice)) {
+export default function OverdueBadge({ invoice, voucherType }: OverdueBadgeProps) {
+  if (!isOverdueInvoice(invoice, voucherType)) {
     return null;
   }
   const label = overdueLabel(invoice.due_in_days);

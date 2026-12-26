@@ -175,6 +175,40 @@ describe('DueInvoiceRow', () => {
     expect(html).not.toContain('overdue-badge');
   });
 
+  test("a supplier's bill: what is left to pay, their own number, how late, and nobody to remind", () => {
+    const html = render(invoice({
+      voucher_type: 'purchase',
+      invoice_number: 'PUR-2026-004',
+      supplier_invoice_number: 'ST/114',
+      ledger_name: 'Shakti Traders',
+      due_in_days: -42,
+      ledger_payable_amount: 613,
+      ledger_net_receivable: -613,
+    }));
+    expect(html).toContain('<span class="invoice-row__price">₹613.00 to pay</span>');
+    expect(html).toContain('₹500.00 paid');
+    expect(html).toContain('PUR-2026-004 · Supplier&#x27;s bill ST/114 · due ');
+    expect(html).toMatch(/class="overdue-badge">.*42 days overdue</);
+    expect(html).toContain('href="/ledgers/7"');
+    expect(html).toContain('>View bill<');
+    for (const gone of ['WhatsApp', 'wa.me', 'phone number', 'Payment received', 'received', 'owe']) {
+      expect(html).not.toContain(gone);
+    }
+  });
+
+  test.each([
+    { net: -13, text: 'This party also owes you ₹600.00 (net ₹13.00 payable)' },
+    { net: 87, text: 'This party also owes you ₹700.00 (net ₹87.00 receivable)' },
+  ])('a supplier who also owes you: $text', ({ net, text }) => {
+    const html = render(invoice({ voucher_type: 'purchase', ledger_payable_amount: 613, ledger_net_receivable: net }));
+    expect(html).toContain(text);
+  });
+
+  test('a customer you also owe keeps the same line', () => {
+    const html = render(invoice({ ledger_payable_amount: 60, ledger_net_receivable: 553 }));
+    expect(html).toContain('You also owe this party ₹60.00 (net ₹553.00 receivable)');
+  });
+
   test('stacks Dues rows up to 1000px in styles.css so tablet buttons do not cover customer names', () => {
     const css = readFileSync(resolve(__dirname, '../styles.css'), 'utf8');
     expect(css).toMatch(/@media \(max-width: 1000px\) \{\s*\.invoice-row--dues,\s*\.invoice-row--dues:has\(> \.invoice-row__actions\) \{\s*grid-template-columns: 1fr;/);

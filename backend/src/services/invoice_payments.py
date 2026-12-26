@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal, ROUND_HALF_UP
+from typing import Literal
 
 from fastapi import HTTPException
 from sqlalchemy import func, or_
@@ -206,6 +207,7 @@ def outstanding_due_invoices(
     due_date_from: date | None = None,
     due_date_to: date | None = None,
     *,
+    voucher_type: Literal["sales", "purchase"] = "sales",
     eager_load: bool = True,
 ) -> tuple[list[Invoice], dict[int, InvoicePaymentSummary], dict[int, tuple[float, float]]]:
     """Shared dues query for the dues list, ageing summary, and dashboard totals.
@@ -215,6 +217,10 @@ def outstanding_due_invoices(
     An invoice with no due date counts as due on its invoice date. All surfaces
     read the same rows, so the tiles and the list can never disagree about which
     invoices count.
+
+    ``voucher_type="purchase"`` returns the supplier bills still to pay instead.
+    Those are never dropped for an offset: a bill keeps its due date even when
+    the supplier owes us as much.
     """
     effective_due_date = func.coalesce(Invoice.due_date, Invoice.invoice_date)
     base = db.query(Invoice)
@@ -222,7 +228,7 @@ def outstanding_due_invoices(
         base = base.options(joinedload(Invoice.ledger), joinedload(Invoice.items))
     base = base.filter(
         Invoice.company_id == company_id,
-        Invoice.voucher_type == "sales",
+        Invoice.voucher_type == voucher_type,
         Invoice.status == "active",
     )
 
@@ -230,12 +236,11 @@ def outstanding_due_invoices(
         base = base.filter(Invoice.ledger_id == ledger_id)
     if search.strip():
         term = contains_pattern(search)
-        base = base.filter(
-            or_(
-                Invoice.ledger_name.ilike(term, escape="\\"),
-                Invoice.invoice_number.ilike(term, escape="\\"),
-            )
-        )
+        columns = [Invoice.ledger_name, Invoice.invoice_number]
+        if voucher_type == "purchase":
+            # The number printed on the supplier's own bill, as in the Invoice Feed.
+            columns.append(Invoice.supplier_invoice_number)
+        base = base.filter(or_(*(column.ilike(term, escape="\\") for column in columns)))
     if due_date_from is not None:
         base = base.filter(effective_due_date >= datetime.combine(due_date_from, datetime.min.time()))
     if due_date_to is not None:
@@ -256,6 +261,8 @@ def outstanding_due_invoices(
         list({invoice.ledger_id for invoice in outstanding_invoices if invoice.ledger_id is not None}),
         company_id=company_id,
     )
+    if voucher_type == "purchase":
+        return outstanding_invoices, payment_summaries, open_amounts
     outstanding_invoices = [
         invoice
         for invoice in outstanding_invoices

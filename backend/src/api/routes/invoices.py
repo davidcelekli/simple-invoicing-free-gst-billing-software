@@ -782,11 +782,14 @@ def dues_ageing_summary(
     ledger_id: int | None = Query(None),
     due_date_from: date | None = Query(None),
     due_date_to: date | None = Query(None),
+    # Not in the API schema: the AI tool list built from it is at its byte budget.
+    voucher_type: Literal["sales", "purchase"] = Query("sales", include_in_schema=False),
     db: Session = Depends(get_db),
     _: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
 ):
-    """Bucket outstanding dues by days past the due date.
+    """Bucket outstanding dues by days past the due date: what customers owe, or
+    with ``voucher_type=purchase`` the supplier bills still to pay.
 
     Uses the date in India, the same definition of overdue as the dashboard,
     so the two surfaces agree. An invoice due today counts as not yet due.
@@ -800,6 +803,7 @@ def dues_ageing_summary(
             ledger_id=ledger_id,
             due_date_from=due_date_from,
             due_date_to=due_date_to,
+            voucher_type=voucher_type,
             eager_load=False,
         )
         totals: dict[str, Decimal] = {key: Decimal("0") for key, _ in _AGEING_BUCKETS}
@@ -860,6 +864,8 @@ def list_due_invoices(
     due_date_from: date | None = Query(None),
     due_date_to: date | None = Query(None),
     sort: _InvoiceDueSort = Query("default"),
+    # Not in the API schema: the AI tool list built from it is at its byte budget.
+    voucher_type: Literal["sales", "purchase"] = Query("sales", include_in_schema=False),
     db: Session = Depends(get_db),
     _: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
@@ -872,6 +878,7 @@ def list_due_invoices(
             ledger_id=ledger_id,
             due_date_from=due_date_from,
             due_date_to=due_date_to,
+            voucher_type=voucher_type,
         )
 
         outstanding_invoices = _sort_due_invoices(outstanding_invoices, payment_summaries, sort)
@@ -905,8 +912,9 @@ def list_due_invoices(
             total_pages=(total + page_size - 1) // page_size if total > 0 else 1,
             summary=PaginatedInvoiceOut.SummaryMeta(
                 total_listed=float(total_listed),
-                credit_total=0.0,
-                debit_total=float(total_listed),
+                # Purchases are credits and sales are debits, as in the invoice list.
+                credit_total=float(total_listed) if voucher_type == "purchase" else 0.0,
+                debit_total=float(total_listed) if voucher_type == "sales" else 0.0,
                 cancelled_total=0.0,
                 active_total=float(total_listed),
                 others_total=0.0,

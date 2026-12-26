@@ -180,6 +180,11 @@ describe('isOverdueInvoice — dashboard definition of overdue', () => {
     expect(isOverdueInvoice({ ...base, voucher_type: 'purchase' })).toBe(false);
   });
 
+  test('a list of supplier bills asks for purchases by name', () => {
+    expect(isOverdueInvoice({ ...base, voucher_type: 'purchase' }, 'purchase')).toBe(true);
+    expect(isOverdueInvoice({ ...base, voucher_type: 'purchase', due_in_days: 0 }, 'purchase')).toBe(false);
+  });
+
   test('due today and no due date show no badge', () => {
     expect(isOverdueInvoice({ ...base, due_in_days: 0 })).toBe(false);
     expect(isOverdueInvoice({ ...base, due_date: null, due_in_days: null })).toBe(false);

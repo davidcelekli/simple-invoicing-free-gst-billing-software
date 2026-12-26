@@ -58,3 +58,52 @@ test('Dues keeps all three bill actions on screen at 320px', async ({ page }) =>
   expect(second.height).toBeGreaterThanOrEqual(44);
   expect(second.top - first.bottom).toBe(8);
 });
+
+test('Bills to pay lists the supplier bills, keeps the choice in the address and reminds nobody', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('token', 'dues-fixture'));
+  const company = { id: 1, name: 'Demo Store', currency_code: 'INR', is_active: true };
+  const bill = (voucher_type: string, ledger_name: string, amount: number) => ({
+    id: amount, invoice_number: `${voucher_type}-1`, voucher_type, status: 'active',
+    ledger_id: amount, ledger_name, payment_status: 'unpaid', total_amount: amount, outstanding_amount: amount,
+    due_date: '2026-03-05', due_in_days: -42,
+  });
+  const sale = bill('sales', 'Meera Shah', 800);
+  const purchase = bill('purchase', 'Shakti Traders', 40000);
+  await page.route((url) => url.pathname.startsWith('/api/'), (route) => {
+    const url = new URL(route.request().url());
+    const due = url.searchParams.get('voucher_type') === 'purchase' ? purchase : sale;
+    const responses: Record<string, unknown> = {
+      '/api/auth/me': { id: 1, email: 'dues@example.test', role: 'admin', active_company_id: 1 },
+      '/api/company': company,
+      '/api/company/companies': [company],
+      '/api/company/companies/capability': { can_create_company: false },
+      '/api/financial-years': [],
+      '/api/marketplace/connection': { status: 'disconnected' },
+      '/api/ledgers': { items: [], total: 0, total_pages: 1 },
+      '/api/invoices': { items: [sale], total: 1, total_pages: 1 },
+      '/api/invoices/dues': { items: [due], total: 1, total_pages: 1 },
+      '/api/invoices/dues/ageing': {
+        as_of_date: '2026-04-16', total_invoice_count: 1, total_remaining: due.total_amount,
+        buckets: [{ key: '31_60', label: '31 to 60 days overdue', invoice_count: 1, total_remaining: due.total_amount }],
+      },
+    };
+    const path = url.pathname.replace(/\/$/, '');
+    return path in responses ? route.fulfill({ json: responses[path] }) : route.fulfill({ status: 404 });
+  });
+
+  await page.goto('/invoice-dues?sort=amount-desc');
+  const row = page.locator('.invoice-row--dues');
+  await expect(row).toContainText('₹800.00 due');
+  await page.getByRole('tab', { name: 'Bills to pay' }).click();
+  await expect(row).toContainText('₹40,000.00 to pay');
+  await expect(row).toContainText('42 days overdue');
+  await expect(page.getByLabel('Payables ageing summary')).toContainText('₹40,000.00');
+  await expect(page).toHaveURL(/\?sort=amount-desc&tab=payable$/);
+  await expect(page.getByText(/WhatsApp|Payment received|Send reminders/)).toHaveCount(0);
+
+  await page.reload();
+  await expect(row).toContainText('₹40,000.00 to pay');
+  await page.getByRole('tab', { name: 'Customers owe you' }).click();
+  await expect(row).toContainText('₹800.00 due');
+  await expect(page).toHaveURL(/\?sort=amount-desc$/);
+});

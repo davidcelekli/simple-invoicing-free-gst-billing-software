@@ -29,6 +29,8 @@ export type DueInvoiceFilters = {
   dueDateFrom?: string;
   dueDateTo?: string;
   sort?: InvoiceDueSort;
+  /** The supplier bills we have to pay, instead of what customers owe us. */
+  toPay?: boolean;
 };
 
 function buildInvoiceParams(filters: InvoiceFilters) {
@@ -160,6 +162,9 @@ export async function fetchDueInvoicePage(filters: DueInvoiceFilters): Promise<P
   if (filters.sort) {
     params.sort = filters.sort;
   }
+  if (filters.toPay) {
+    params.voucher_type = 'purchase';
+  }
 
   const res = await api.get<PaginatedInvoices>('/invoices/dues', { params });
   return res.data;
@@ -170,6 +175,7 @@ export type DuesAgeingFilters = {
   ledgerId?: number;
   dueDateFrom?: string;
   dueDateTo?: string;
+  toPay?: boolean;
 };
 
 export async function fetchDuesAgeing(filters: DuesAgeingFilters): Promise<DuesAgeing> {
@@ -185,6 +191,9 @@ export async function fetchDuesAgeing(filters: DuesAgeingFilters): Promise<DuesA
   }
   if (filters.dueDateTo) {
     params.due_date_to = filters.dueDateTo;
+  }
+  if (filters.toPay) {
+    params.voucher_type = 'purchase';
   }
 
   const res = await api.get<DuesAgeing>('/invoices/dues/ageing', { params });

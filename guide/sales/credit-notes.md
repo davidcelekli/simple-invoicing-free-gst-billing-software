@@ -76,7 +76,7 @@ Tax is reversed in the same CGST, SGST and IGST split as the original invoice.
 | **Ledger** | Credits the customer | Debits the supplier |
 | **GST** | Lowers output tax in [GSTR-1](../reports/gstr1), subject to the deadline below | Lowers input credit. Nothing to file: the supplier declares it. |
 | **Stock (return)** | Goes up | Goes down |
-| **[Invoice Dues](./dues)** | Reduces the amount owed | Purchases are not listed there |
+| **[Invoice Dues](./dues)** | Reduces the amount owed | Reduces the amount under **Bills to pay** |
 
 While a bill has an active note against it, you cannot edit or cancel that bill.
 

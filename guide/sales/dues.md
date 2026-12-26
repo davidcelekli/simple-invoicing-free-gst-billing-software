@@ -1,16 +1,16 @@
 ---
-description: "See which customers owe you money, chase overdue invoices with email reminders, and export your receivables."
+description: "See which customers owe you money and which supplier bills you still have to pay, chase overdue invoices with email reminders, and export either list."
 ---
 
 # Invoice Dues
 
-**Sales → Invoice Dues** shows who owes you money and helps you chase it. Everyone can view it. Only admins and managers can send email reminders.
+**Sales → Invoice Dues** shows who owes you money and helps you chase it. It also shows the supplier bills you still have to pay, under [Bills to pay](#bills-to-pay). Everyone can view it. Only admins and managers can send email reminders.
 
 ![The Dues page](/screens/dues.webp)
 
 ## What is listed
 
-Active sales invoices with money still owing. Purchases, cancelled invoices and fully paid invoices are not listed.
+The page opens on **Customers owe you**: active sales invoices with money still owing. Cancelled invoices and fully paid invoices are not listed. Purchases are on the other tab, [Bills to pay](#bills-to-pay).
 
 The remaining amount is the invoice total, less credit notes, less payments **allocated to that invoice**.
 
@@ -50,3 +50,14 @@ Each row has these buttons:
 ## Export
 
 **Export CSV** downloads the current page: customer, invoice number, dates, total and amount due.
+
+## Bills to pay
+
+The **Bills to pay** tab lists your active purchase invoices with money still owing, with the same filters, search and sorting. Search also finds the number on the supplier's own bill. The **Payables ageing** strip shows how much is not yet due and how much is late, by days overdue.
+
+- The amount to pay is the bill total, less the supplier's credit notes, less payments **allocated to that bill** and TDS you deducted on them. A payment you have not allocated does not reduce it, and neither does an opening balance.
+- A bill with no due date counts as due on its invoice date.
+- If the supplier also owes you, the row notes the net position. The bill stays listed in full, because it still has a due date.
+- To record a payment, click the supplier's name to open their ledger and [allocate the payment to the bill](./cash-bank#record-a-payment).
+- There are no reminder buttons here. **Send reminders to all** only ever emails customers.
+- **Export CSV** downloads the current page: supplier, both invoice numbers, dates, total and amount due.

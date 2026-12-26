@@ -8,6 +8,8 @@ type DuesAgeingStripProps = {
   search: string;
   ledgerId?: number;
   currencyCode: string;
+  /** Supplier bills to pay, instead of what customers owe. */
+  toPay?: boolean;
   /** Bump to refetch, e.g. after a payment is recorded. */
   refreshKey?: number;
 };
@@ -49,7 +51,7 @@ export function DuesAgeingTiles({ ageing, currencyCode }: { ageing: DuesAgeing; 
   );
 }
 
-export default function DuesAgeingStrip({ search, ledgerId, currencyCode, refreshKey = 0 }: DuesAgeingStripProps) {
+export default function DuesAgeingStrip({ search, ledgerId, currencyCode, toPay = false, refreshKey = 0 }: DuesAgeingStripProps) {
   const [ageing, setAgeing] = useState<DuesAgeing | null>(null);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
@@ -61,7 +63,7 @@ export default function DuesAgeingStrip({ search, ledgerId, currencyCode, refres
       try {
         setLoading(true);
         setFailed(false);
-        const data = await fetchDuesAgeing({ search, ledgerId });
+        const data = await fetchDuesAgeing({ search, ledgerId, toPay });
         if (!cancelled) {
           setAgeing(data);
         }
@@ -79,25 +81,26 @@ export default function DuesAgeingStrip({ search, ledgerId, currencyCode, refres
     return () => {
       cancelled = true;
     };
-  }, [search, ledgerId, refreshKey]);
+  }, [search, ledgerId, toPay, refreshKey]);
 
   if (failed) {
     return null;
   }
 
+  const title = toPay ? 'Payables ageing' : 'Receivables ageing';
+
   return (
-    <section className="summary-box" aria-label="Receivables ageing summary">
-      <p className="eyebrow">Receivables ageing</p>
+    <section className="summary-box" aria-label={`${title} summary`}>
+      <p className="eyebrow">{title}</p>
       {loading || !ageing ? (
         <p className="muted-text">Loading ageing summary…</p>
       ) : (
         <>
           <DuesAgeingTiles ageing={ageing} currencyCode={currencyCode} />
           <p className="muted-text dues-ageing-note">
-            As of {ageing.as_of_date}. These figures cover every unpaid invoice, whichever due window
-            is chosen above{search || ledgerId ? ', narrowed only by your search and ledger' : ''}. Overdue tiles here can be lower than the dashboard overdue total:
-            this page leaves out ledgers whose receivables are fully offset by what you owe them,
-            while the dashboard counts every ledger.
+            As of {ageing.as_of_date}. These figures cover every unpaid {toPay ? 'supplier bill' : 'invoice'}, whichever due window
+            is chosen above{search || ledgerId ? ', narrowed only by your search and ledger' : ''}.{' '}
+            {toPay ? 'A supplier who also owes you is counted in full.' : 'Overdue tiles here can be lower than the dashboard overdue total: this page leaves out ledgers whose receivables are fully offset by what you owe them, while the dashboard counts every ledger.'}
           </p>
         </>
       )}

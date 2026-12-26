@@ -54,7 +54,7 @@ Supported filters:
 - exact due date
 - all due invoices
 
-The dues page is backed by `GET /invoices/dues`.
+The dues page is backed by `GET /invoices/dues`. It lists what customers owe; with `voucher_type=purchase` (the **Bills to pay** tab, `/invoice-dues?tab=payable`) it lists supplier bills still to pay.
 
 ## Notes
 

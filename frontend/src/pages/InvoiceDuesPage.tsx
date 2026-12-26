@@ -6,11 +6,13 @@ import { sendDueReminders, type DueRemindersResponse } from '../api/emailLogs';
 import { getApiErrorMessage } from '../api/client';
 import StatusToasts from '../components/StatusToasts';
 import ScopeBar, { Metric } from '../components/ScopeBar';
+import Tabs, { tabId, tabPanelId, type TabItem } from '../components/Tabs';
 import InvoicePreview from '../components/InvoicePreview';
 import ReceiptModal from '../components/ReceiptModal';
 import ConfirmDialog from '../components/ConfirmDialog';
 import formatCurrency, { plural } from '../utils/formatting';
 import { downloadCsv } from '../utils/csv';
+import { duesCsv } from '../utils/duesCsv';
 import {
   buildDueWindow,
   DEFAULT_DUE_MODE,
@@ -41,11 +43,32 @@ const DUE_WINDOW_OPTIONS: { value: DueFilterMode; label: string }[] = [
   { value: 'all', label: 'All dues' },
 ];
 
+type DuesTab = 'receivable' | 'payable';
+
+const TABS: TabItem<DuesTab>[] = [
+  { id: 'receivable', label: 'Customers owe you' },
+  { id: 'payable', label: 'Bills to pay' },
+];
+
 export default function InvoiceDuesPage() {
   const companyHasInvoice = useCompanyHasInvoice();
   const firstRun = isFirstRun(companyHasInvoice);
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
+
+  const tab: DuesTab = searchParams.get('tab') === 'payable' ? 'payable' : 'receivable';
+  const toPay = tab === 'payable';
+
+  function selectTab(id: DuesTab) {
+    const nextParams = new URLSearchParams(searchParams);
+    if (id === 'receivable') {
+      nextParams.delete('tab');
+    } else {
+      nextParams.set('tab', id);
+    }
+    setPage(1);
+    setSearchParams(nextParams, { replace: true });
+  }
 
   const sortOrder: InvoiceDueSort = parseInvoiceDueSort(
     searchParams.get('sort'),
@@ -135,6 +158,7 @@ export default function InvoiceDuesPage() {
           dueDateFrom: dueWindow.dueDateFrom,
           dueDateTo: dueWindow.dueDateTo,
           sort: sortOrder,
+          toPay,
         };
         const response = await fetchDueInvoicePage(filters);
         if (cancelled) return;
@@ -158,7 +182,7 @@ export default function InvoiceDuesPage() {
     return () => {
       cancelled = true;
     };
-  }, [dueWindow.dueDateFrom, dueWindow.dueDateTo, ledgerId, page, pageSize, search, sortOrder, refreshKey, start, succeed, fail]);
+  }, [dueWindow.dueDateFrom, dueWindow.dueDateTo, ledgerId, page, pageSize, search, sortOrder, toPay, refreshKey, start, succeed, fail]);
 
   async function handlePreviewInvoice(invoiceId: number) {
     try {
@@ -182,18 +206,8 @@ export default function InvoiceDuesPage() {
   const outstandingTotal = items.reduce((sum, invoice) => sum + invoice.outstanding_amount, 0);
 
   function handleExportCsv() {
-    downloadCsv(
-      `invoice_dues_${toIsoDate(new Date())}.csv`,
-      ['Customer', 'Invoice number', 'Invoice date', 'Due date', 'Total', 'Amount due'],
-      items.map((invoice) => [
-        invoice.ledger_name ?? '',
-        invoice.invoice_number ?? `#${invoice.id}`,
-        invoice.invoice_date,
-        invoice.due_date ?? '',
-        invoice.total_amount,
-        invoice.outstanding_amount,
-      ]),
-    );
+    const { name, headers, rows } = duesCsv(items, toPay);
+    downloadCsv(`${name}_${toIsoDate(new Date())}.csv`, headers, rows);
   }
 
   const handleSendReminders = useCallback(async () => {
@@ -251,9 +265,13 @@ export default function InvoiceDuesPage() {
       <div>
         <p className="eyebrow">Invoices</p>
         <h1 className="page-title">Dues</h1>
-        <p className="section-copy">Track overdue and upcoming invoice dues, narrow by ledger, and preview invoices before following up.</p>
+        <p className="section-copy">
+          {toPay
+            ? 'See what you owe your suppliers, which bills are late and by how many days.'
+            : 'Track overdue and upcoming invoice dues, narrow by ledger, and preview invoices before following up.'}
+        </p>
       </div>
-      {!showFirstRun && !failed ? <div className="status-chip">{plural(total, 'invoice')}</div> : null}
+      {!showFirstRun && !failed ? <div className="status-chip">{plural(total, toPay ? 'bill' : 'invoice')}</div> : null}
     </section>
   );
 
@@ -273,6 +291,8 @@ export default function InvoiceDuesPage() {
       {hero}
 
       <StatusToasts success={paymentSuccess} error={toastError} onClearError={clearToast} onClearSuccess={() => setPaymentSuccess('')} />
+
+      {!showFirstRun ? <Tabs tabs={TABS} value={tab} onChange={selectTab} label="Dues" /> : null}
 
       {!showFirstRun ? <ScopeBar
         presets={(
@@ -343,7 +363,7 @@ export default function InvoiceDuesPage() {
             <option value="default">Default order</option>
             <option value="amount-desc">Amount due: high to low</option>
             <option value="due-date-asc">Oldest due date first</option>
-            <option value="customer-asc">Customer name: A–Z</option>
+            <option value="customer-asc">{toPay ? 'Supplier' : 'Customer'} name: A–Z</option>
           </select>
         </div>
         <div className="field">
@@ -424,12 +444,13 @@ export default function InvoiceDuesPage() {
           search={search}
           ledgerId={ledgerId}
           currencyCode={currencyCode}
+          toPay={toPay}
           refreshKey={refreshKey}
         />
       ) : null}
 
       <section className="content-grid content-grid--single">
-        <article className="panel stack">
+        <article className="panel stack" {...(showFirstRun ? {} : { role: 'tabpanel', id: tabPanelId(tab), 'aria-labelledby': tabId(tab) })}>
           {!showFirstRun ? <div className="panel__header">
             <div>
               <p className="eyebrow">Invoices</p>
@@ -445,18 +466,18 @@ export default function InvoiceDuesPage() {
               >
                 Export CSV
               </button>
-              <button
+              {!toPay ? <button
                 type="button"
                 className="button button--primary button--small"
                 disabled={sendingReminders}
                 onClick={() => setShowRemindersConfirm(true)}
               >
                 {sendingReminders ? 'Sending…' : 'Send reminders to all'}
-              </button>
+              </button> : null}
             </div>
           </div> : null}
 
-          {remindersSuccess ? (
+          {!toPay && remindersSuccess ? (
             <div className="summary-box">
               <p className="eyebrow" style={{ color: 'var(--success-color)' }}>{remindersResult}</p>
               <p className="muted-text">{remindersSuccess}</p>

@@ -165,12 +165,13 @@ export type OverdueInvoiceInput = {
  * an amount still outstanding, a due date set, and due_in_days below zero.
  * Paid, cancelled, purchase, due today, and no due date invoices are not
  * overdue. The backend still returns due_in_days for cancelled invoices, so
- * status is checked explicitly.
+ * status is checked explicitly. The Dues page's list of supplier bills asks
+ * for purchases by name.
  */
-export function isOverdueInvoice(invoice: OverdueInvoiceInput): boolean {
+export function isOverdueInvoice(invoice: OverdueInvoiceInput, voucherType = 'sales'): boolean {
   return (
     invoice.status === 'active' &&
-    invoice.voucher_type === 'sales' &&
+    invoice.voucher_type === voucherType &&
     invoice.outstanding_amount > 0 &&
     invoice.due_date !== null &&
     invoice.due_date !== '' &&

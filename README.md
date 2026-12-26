@@ -79,7 +79,7 @@ These show a made-up demo business.
 
 ### Getting paid
 
-- **Payment Tracking** — Record payments against invoices, with PDF receipts, dues, a receivables ageing summary and overdue badges
+- **Payment Tracking** — Record payments against invoices, with PDF receipts, dues, supplier bills to pay, ageing summaries for both and overdue badges
 - **Payment Reminders** — Email reminders and statements, or a ready-made WhatsApp reminder from the Invoice Dues list
 - **Pay by UPI** — Optional QR on invoice PDFs that opens the invoice's share page, where the customer pays the live outstanding balance from any UPI app
 - **Share Links** — Public links to documents and ledger statements, with WhatsApp sharing. See every live link for a customer and revoke any of them

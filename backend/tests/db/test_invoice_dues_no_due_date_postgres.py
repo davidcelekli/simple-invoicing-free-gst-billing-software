@@ -210,6 +210,21 @@ def test_due_date_filters_use_the_invoice_date(client, customer, product, window
     assert _ageing(client, **window)["total_invoice_count"] == (1 if listed else 0)
 
 
+def test_supplier_bills_to_pay_age_and_filter_by_the_effective_date(client, customer, product):
+    no_date = _invoice(client, customer, product, invoice_date=_days_ago(40), voucher_type="purchase")
+    dated = _invoice(
+        client, customer, product, invoice_date=_days_ago(90), due_date=_days_ago(5), voucher_type="purchase"
+    )
+    bills = {"voucher_type": "purchase"}
+
+    assert [item["id"] for item in _dues(client, **bills)["items"]] == [no_date["id"], dated["id"]]
+    assert [item["id"] for item in _dues(client, due_date_to=_days_ago(40), **bills)["items"]] == [no_date["id"]]
+    buckets = _buckets(_ageing(client, **bills))
+    assert buckets["31_60"]["total_remaining"] == no_date["total_amount"]
+    assert buckets["1_30"]["total_remaining"] == dated["total_amount"]
+    assert _dues(client)["items"] == []
+
+
 def test_dashboard_overdue_counts_a_backdated_invoice_and_agrees_with_ageing(client, customer, product):
     backdated = _invoice(client, customer, product, invoice_date=_days_ago(40))
     today = _invoice(client, customer, product, invoice_date=_days_ago(0))
