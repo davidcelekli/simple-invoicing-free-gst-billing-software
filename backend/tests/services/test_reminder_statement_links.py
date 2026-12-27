@@ -30,6 +30,7 @@ from src.models.company import CompanyProfile
 from src.models.invoice import Invoice
 from src.models.payment import Payment
 from src.models.share_link import ShareLink
+from src.models.smtp_config import SMTPConfig
 from src.models.user import User, UserRole
 from src.services import share_documents as shares
 
@@ -42,7 +43,9 @@ def reminder_case(monkeypatch):
     user = User(email='reminder@example.com', full_name='Owner', hashed_password='x', role=UserRole.admin)
     company = CompanyProfile(name='Company', address='Mumbai', currency_code='INR',
                              show_pay_qr_on_invoice=True)
-    db.add_all([user, company])
+    smtp = SMTPConfig(name='test', host='smtp.example.com', port=587, username='test', password='x',
+                      from_email='sender@example.com', from_name='Sender', is_active=True)
+    db.add_all([user, company, smtp])
     db.commit()
     ledger = Buyer(company_id=company.id, name='Customer', address='Mumbai',
                    phone_number='9999999999', email='customer@example.com')

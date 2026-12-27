@@ -2,8 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { fetchCompanyProfile, fetchDueInvoicePage, fetchInvoiceById, fetchLedgers, type DueInvoiceFilters } from '../features/invoices/api';
 import type { CompanyProfile, Invoice, Ledger } from '../types/api';
-import { sendDueReminders, type DueRemindersResponse } from '../api/emailLogs';
-import { getApiErrorMessage } from '../api/client';
+import { sendDueReminders } from '../api/emailLogs';
+import { getApiErrorCode, getApiErrorMessage } from '../api/client';
+import { useAuth } from '../context/AuthContext';
 import StatusToasts from '../components/StatusToasts';
 import ScopeBar, { Metric } from '../components/ScopeBar';
 import Tabs, { tabId, tabPanelId, type TabItem } from '../components/Tabs';
@@ -13,6 +14,7 @@ import ConfirmDialog from '../components/ConfirmDialog';
 import formatCurrency, { plural } from '../utils/formatting';
 import { downloadCsv } from '../utils/csv';
 import { duesCsv } from '../utils/duesCsv';
+import { emailNotSetUpOutcome, remindersOutcome, type RemindersOutcome } from '../utils/remindersOutcome';
 import {
   buildDueWindow,
   DEFAULT_DUE_MODE,
@@ -21,6 +23,7 @@ import {
 import { toIsoDate } from '../utils/dateRanges';
 import DueInvoiceRow from '../components/DueInvoiceRow';
 import DuesAgeingStrip from '../components/DuesAgeingStrip';
+import RemindersResult from '../components/RemindersResult';
 import LoadingState from '../components/LoadingState';
 import { LoadFailed, LoadFailedPanel } from '../components/LoadFailed';
 import { useLoadStatus } from '../hooks/useLoadStatus';
@@ -54,6 +57,7 @@ export default function InvoiceDuesPage() {
   const companyHasInvoice = useCompanyHasInvoice();
   const firstRun = isFirstRun(companyHasInvoice);
   const navigate = useNavigate();
+  const { canManagePlatform } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
 
   const tab: DuesTab = searchParams.get('tab') === 'payable' ? 'payable' : 'receivable';
@@ -111,8 +115,7 @@ export default function InvoiceDuesPage() {
   const [previewInvoice, setPreviewInvoice] = useState<Invoice | null>(null);
   const [sendingReminders, setSendingReminders] = useState(false);
   const [showRemindersConfirm, setShowRemindersConfirm] = useState(false);
-  const [remindersResult, setRemindersResult] = useState<string>('');
-  const [remindersSuccess, setRemindersSuccess] = useState('');
+  const [remindersResult, setRemindersResult] = useState<RemindersOutcome | null>(null);
   const [paymentInvoice, setPaymentInvoice] = useState<Invoice | null>(null);
   const [paymentSuccess, setPaymentSuccess] = useState('');
   const [refreshKey, setRefreshKey] = useState(0);
@@ -197,7 +200,7 @@ export default function InvoiceDuesPage() {
   function handlePaymentRecorded(message: string) {
     setPaymentInvoice(null);
     setPreviewInvoice(null);
-    setRemindersSuccess('');
+    setRemindersResult(null);
     setPaymentSuccess(message);
     keepRowsOnReload.current = true;
     setRefreshKey((key) => key + 1);
@@ -213,33 +216,17 @@ export default function InvoiceDuesPage() {
   const handleSendReminders = useCallback(async () => {
     setShowRemindersConfirm(false);
     setSendingReminders(true);
-    setRemindersResult('');
-    setRemindersSuccess('');
+    setRemindersResult(null);
     setError('');
     try {
-      const result: DueRemindersResponse = await sendDueReminders();
-      const parts: string[] = [];
-      if (result.sent.length > 0) {
-        parts.push(`Sent to ${plural(result.sent.length, 'ledger')}`);
-      }
-      const noEmail = result.skipped.filter((s) => s.reason_code !== 'net_payable_offset');
-      if (noEmail.length > 0) {
-        const names = noEmail.map((s) => s.ledger_name).join(', ');
-        parts.push(`Skipped ${noEmail.length} (no email): ${names}`);
-      }
-      const offset = result.skipped.filter((s) => s.reason_code === 'net_payable_offset');
-      if (offset.length > 0) {
-        const names = offset.map((s) => s.ledger_name).join(', ');
-        parts.push(`Skipped ${offset.length} (you owe them as much as they owe you): ${names}`);
-      }
-      if (result.failed.length > 0) {
-        const names = result.failed.map((f) => f.ledger_name).join(', ');
-        parts.push(`Failed ${result.failed.length}: ${names}`);
-      }
-      setRemindersSuccess(parts.join('. ') || 'No reminders needed.');
-      setRemindersResult(result.message);
+      setRemindersResult(remindersOutcome(await sendDueReminders()));
     } catch (err) {
-      setError(getApiErrorMessage(err, 'Failed to send reminders'));
+      const message = getApiErrorMessage(err, 'Failed to send reminders');
+      if (getApiErrorCode(err) === 'email_not_configured') {
+        setRemindersResult(emailNotSetUpOutcome(message));
+      } else {
+        setError(message);
+      }
     } finally {
       setSendingReminders(false);
     }
@@ -477,11 +464,8 @@ export default function InvoiceDuesPage() {
             </div>
           </div> : null}
 
-          {!toPay && remindersSuccess ? (
-            <div className="summary-box">
-              <p className="eyebrow" style={{ color: 'var(--success-color)' }}>{remindersResult}</p>
-              <p className="muted-text">{remindersSuccess}</p>
-            </div>
+          {!toPay && remindersResult ? (
+            <RemindersResult outcome={remindersResult} canSetUpEmail={canManagePlatform} />
           ) : null}
 
           <div className="invoice-list">

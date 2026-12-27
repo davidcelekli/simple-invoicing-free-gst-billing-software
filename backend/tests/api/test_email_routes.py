@@ -14,10 +14,13 @@ from src.models.company import CompanyProfile
 from src.models.email_log import EmailLog
 from src.models.invoice import Invoice
 from src.models.payment import Payment
+from src.models.share_link import ShareLink
 from src.models.smtp_config import SMTPConfig
 from src.models.user import User, UserRole
 from src.services import mail
 from src.services import pdf_paper
+from src.services import platform_mail
+from src.services.company_access import add_membership
 
 
 @pytest.fixture
@@ -255,12 +258,104 @@ def test_bulk_reminders_continue_after_a_failed_delivery(client, db_session, mon
     body = response.json()
     assert body["message"] == "Due reminders sent to 2 ledgers"
     assert [row["ledger_id"] for row in body["sent"]] == [recipients[0][0], recipients[2][0]]
-    assert [row["ledger_id"] for row in body["failed"]] == [recipients[1][0]]
+    assert body["failed"] == [{
+        "ledger_id": recipients[1][0],
+        "ledger_name": "Customer 1",
+        "email": recipients[1][2],
+        "reason": "Could not send the email. Check the SMTP settings.",
+    }]
+    # The mail server's own words stay in the email history.
+    assert "recipient rejected" not in response.text
     assert body["skipped"] == []
     assert attempted == [row[2] for row in recipients]
     logs = db_session.query(EmailLog).order_by(EmailLog.id).all()
     assert [log.status for log in logs] == ["sent", "failed", "sent"]
     assert logs[1].error_message == str(error)
+
+
+EMAIL_NOT_CONFIGURED = {
+    "detail": {
+        "code": "email_not_configured",
+        "message": "Email isn't set up yet, so no reminders went out. Add your email account, then send again.",
+    }
+}
+
+
+# None: no configuration at all. False: one is saved, but it is not the active one.
+@pytest.mark.parametrize("saved_config", [None, False])
+@pytest.mark.parametrize("recipients", [0, 3], indirect=True)
+def test_bulk_reminders_without_an_email_account_stop_before_the_first_customer(
+    client, db_session, monkeypatch, recipients, saved_config,
+):
+    if saved_config is None:
+        db_session.query(SMTPConfig).delete()
+    else:
+        db_session.query(SMTPConfig).update({"is_active": saved_config})
+    db_session.commit()
+    share_url = MagicMock(return_value="https://example.com/s/token")
+    monkeypatch.setattr(email_routes, "document_share_url", share_url)
+    deliver = MagicMock()
+    monkeypatch.setattr(mail, "_send_sync", deliver)
+
+    response = client.post("/api/email/due-reminders", json={})
+
+    assert response.status_code == 400, response.text
+    assert response.json() == EMAIL_NOT_CONFIGURED
+    share_url.assert_not_called()
+    deliver.assert_not_called()
+    assert db_session.query(EmailLog).count() == 0
+    assert db_session.query(ShareLink).count() == 0
+
+
+@pytest.fixture
+def shared_host(db_session, monkeypatch, recipients):
+    """The same company on the shared host, with no SMTP configuration. Mail lands in a list."""
+    db_session.query(SMTPConfig).delete()
+    add_membership(db_session, db_session.get(User, 1), db_session.get(CompanyProfile, 1), UserRole.admin)
+    db_session.commit()
+    sent = []
+    monkeypatch.setattr(settings, "DEPLOYMENT_MODE", "shared_hosting")
+    monkeypatch.setattr(settings, "PLATFORM_SMTP_HOST", "smtp-relay.example.com")
+    monkeypatch.setattr(settings, "PLATFORM_SMTP_FROM_EMAIL", "no-reply@host.example")
+    monkeypatch.setattr(platform_mail, "_deliver", sent.append)
+    return sent
+
+
+def test_bulk_reminders_on_shared_hosting_need_no_smtp_config(client, shared_host):
+    response = client.post("/api/email/due-reminders", json={})
+
+    assert response.status_code == 200, response.text
+    assert len(response.json()["sent"]) == 3
+    assert len(shared_host) == 3
+
+
+def test_bulk_reminders_on_shared_hosting_without_a_relay_say_so(client, monkeypatch, shared_host):
+    monkeypatch.setattr(settings, "PLATFORM_SMTP_HOST", None)
+
+    response = client.post("/api/email/due-reminders", json={})
+
+    assert response.status_code == 200, response.text
+    assert response.json()["sent"] == []
+    assert [row["reason"] for row in response.json()["failed"]] == ["Email sending is not available right now."] * 3
+
+
+def test_bulk_reminders_give_the_daily_limit_as_the_reason_once_it_is_reached(
+    client, db_session, monkeypatch, recipients, shared_host,
+):
+    monkeypatch.setattr(settings, "TENANT_EMAIL_DAILY_LIMIT", 1)
+
+    response = client.post("/api/email/due-reminders", json={})
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert [row["ledger_name"] for row in body["sent"]] == ["Customer 0"]
+    limit = "Daily email limit reached (1 per 24 hours). Please try again later."
+    assert [(row["ledger_name"], row["reason"]) for row in body["failed"]] == [
+        ("Customer 1", limit),
+        ("Customer 2", limit),
+    ]
+    assert [message["To"] for message in shared_host] == [recipients[0][2]]
+    assert [log.status for log in db_session.query(EmailLog)] == ["sent"]
 
 
 @pytest.mark.parametrize("recipients", [1], indirect=True)

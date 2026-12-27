@@ -1,6 +1,8 @@
 from datetime import datetime, timedelta
 from unittest.mock import AsyncMock, patch
 
+from src.models.smtp_config import SMTPConfig
+
 
 def _create_ledger(client):
     response = client.post(
@@ -279,7 +281,16 @@ def test_dues_endpoint_reports_open_payable_for_dual_role_ledger(client):
     assert items[0]["ledger_net_receivable"] == 40
 
 
-def test_due_reminders_skip_ledger_whose_net_is_zero(client):
+def _set_up_email(db_session):
+    db_session.add(SMTPConfig(
+        name="test", host="smtp.example.com", port=587, username="test", password="x",
+        from_email="sender@example.com", from_name="Sender", is_active=True,
+    ))
+    db_session.commit()
+
+
+def test_due_reminders_skip_ledger_whose_net_is_zero(client, db_session):
+    _set_up_email(db_session)
     _seed_customer_and_supplier(client, 100, 100)
 
     with patch("src.api.routes.email.send_email", new=AsyncMock()) as send_email_mock:
@@ -303,7 +314,8 @@ def test_dues_endpoint_hides_ledger_whose_net_is_zero(client):
     assert body["total"] == 0
 
 
-def test_due_reminders_still_sent_when_sales_exceed_purchases(client):
+def test_due_reminders_still_sent_when_sales_exceed_purchases(client, db_session):
+    _set_up_email(db_session)
     _seed_customer_and_supplier(client, 100, 60)
 
     with patch("src.api.routes.email.send_email", new=AsyncMock()) as send_email_mock:
