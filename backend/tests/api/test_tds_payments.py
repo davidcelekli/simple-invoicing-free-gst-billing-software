@@ -6,6 +6,7 @@ from io import StringIO
 import pytest
 
 from src.models.company import CompanyProfile
+from src.models.invoice import Invoice
 from tests.api.tds_helpers import (
     add_sections,
     create_account,
@@ -28,8 +29,10 @@ def _tds(invoice_id, cash, tds, section_id):
     return {"invoice_id": invoice_id, "allocated_amount": cash, "tds_amount": tds, "tds_section_id": section_id}
 
 
-def _suggest(client, invoice_id, section_id):
-    response = client.get("/api/tds/suggestion", params={"invoice_id": invoice_id, "section_id": section_id})
+def _suggest(client, invoice_id, section_id, **params):
+    response = client.get(
+        "/api/tds/suggestion", params={"invoice_id": invoice_id, "section_id": section_id, **params},
+    )
     assert response.status_code == 200, response.text
     return response.json()
 
@@ -211,6 +214,97 @@ def test_purchase_of_goods_suggests_tds_only_above_fifty_lakh(client, db_session
     assert body["applies"] is True
     assert body["base_amount"] == 100000
     assert body["amount"] == 100  # 0.1% of the ₹1,00,000 above ₹50 lakh
+
+
+def _landlord(client, db_session):
+    enable_purchase_tds(db_session, client=client)
+    return create_ledger(client, "Office Space Pvt Ltd", pan="AABCO1234C", party_type="company")
+
+
+def _bill(client, supplier, taxable, when):
+    return create_invoice(client, supplier, taxable, when, voucher_type="purchase")["id"]
+
+
+def test_rent_threshold_adds_up_the_bills_of_the_month(client, db_session, sections):
+    landlord = _landlord(client, db_session)
+    rent = sections["rent"].id
+    first = _bill(client, landlord, 30000, "2026-06-05")
+    second = _bill(client, landlord, 30000, "2026-06-20")
+
+    # 30,000 + 30,000 = 60,000 in June, above 50,000 a month: 10% of this bill.
+    body = _suggest(client, second, rent)
+    assert body["applies"] is True
+    assert body["rate"] == 10
+    assert body["base_amount"] == 30000
+    assert body["amount"] == 3000
+    assert body["reason"] == (
+        "This bill takes the total for June 2026 to ₹60,000.00, above ₹50,000.00 a month. "
+        "Earlier bills that month may also need TDS."
+    )
+
+    # The first bill counts only the month up to and including itself.
+    body = _suggest(client, first, rent)
+    assert body["applies"] is False
+    assert body["amount"] == 0
+    assert body["reason"] == (
+        "No TDS suggested: bills from this supplier in June 2026 (₹30,000.00) are not above ₹50,000.00 a month."
+    )
+
+
+def test_rent_of_another_month_does_not_count(client, db_session, sections):
+    landlord = _landlord(client, db_session)
+    rent = sections["rent"].id
+    _bill(client, landlord, 30000, "2026-05-31")
+    june = _bill(client, landlord, 30000, "2026-06-30")
+    july = _bill(client, landlord, 30000, "2026-07-01")
+    assert _suggest(client, june, rent)["applies"] is False
+    body = _suggest(client, july, rent)
+    assert body["applies"] is False
+    assert body["tax_year_total"] == 90000
+    # Paid in advance: the month is still the bill's own.
+    assert _suggest(client, july, rent, payment_date="2026-06-15")["applies"] is False
+
+
+def test_rent_bill_above_the_limit_on_its_own(client, db_session, sections):
+    bill = _bill(client, _landlord(client, db_session), 60000, "2026-06-05")
+    body = _suggest(client, bill, sections["rent"].id)
+    assert body["applies"] is True
+    assert body["amount"] == 6000
+    assert body["reason"] is None
+
+
+def test_rent_of_exactly_the_monthly_limit_suggests_no_tds(client, db_session, sections):
+    landlord = _landlord(client, db_session)
+    rent = sections["rent"].id
+    _bill(client, landlord, 20000, "2026-06-05")
+    # Same day: the bill entered later comes after the other one.
+    second = _bill(client, landlord, 30000, "2026-06-20")
+    third = _bill(client, landlord, 100, "2026-06-20")
+    assert _suggest(client, second, rent)["applies"] is False  # 50,000
+    body = _suggest(client, third, rent)  # 50,100
+    assert body["applies"] is True
+    assert body["amount"] == 10
+
+
+def test_rent_month_leaves_out_cancelled_bills_and_other_suppliers(client, db_session, sections):
+    landlord = _landlord(client, db_session)
+    cancelled = _bill(client, landlord, 30000, "2026-06-05")
+    db_session.get(Invoice, cancelled).status = "cancelled"
+    db_session.commit()
+    other = create_ledger(client, "Other Landlord", pan="AABCL1234C", party_type="company")
+    _bill(client, other, 30000, "2026-06-10")
+    bill = _bill(client, landlord, 30000, "2026-06-20")
+    assert _suggest(client, bill, sections["rent"].id)["applies"] is False
+
+
+def test_contractor_limit_stays_per_bill(client, db_session, sections):
+    enable_purchase_tds(db_session, client=client)
+    contractor = create_ledger(client, "Ravi Kumar", pan="ABCPK1234D", party_type="individual")
+    _bill(client, contractor, 20000, "2026-06-05")
+    second = _bill(client, contractor, 20000, "2026-06-20")
+    body = _suggest(client, second, sections["contractor"].id)
+    assert body["applies"] is False
+    assert "this bill (₹20,000.00) is not above ₹30,000.00 per bill" in body["reason"]
 
 
 def test_tds_over_settling_a_bill_is_rejected(client, db_session, sections):

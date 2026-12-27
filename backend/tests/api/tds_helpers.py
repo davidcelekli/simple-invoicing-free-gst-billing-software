@@ -25,6 +25,7 @@ def add_sections(db_session) -> dict[str, TaxWithholdingSection]:
         "194C": row(1961, "194C", "194C", "Payment to contractor", 1, 2, 20, 30000, 100000, "per bill / tax year", old_start, old_end),
         "prof": row(2025, "393(1) Sl. No. 6(iii)", "194J", "Professional fees and other specified sums", 10, 10, 20, None, 50000, "per tax year", new_start, None),
         "contractor": row(2025, "393(1) Sl. No. 6(i)", "194C", "Payment to contractor", 1, 2, 20, 30000, 100000, "per bill / tax year", new_start, None),
+        "rent": row(2025, "393(1) Sl. No. 2(ii)(b)", "194-I", "Rent of land, building or furniture", 10, 10, 20, 50000, None, "per month", new_start, None),
         "goods": row(2025, "393(1) Sl. No. 8(ii)", "194Q", "Purchase of goods above the annual threshold", 0.1, 0.1, 5, None, 5000000, "excess over threshold", new_start, None),
     }
     db_session.add_all(sections.values())

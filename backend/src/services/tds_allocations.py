@@ -300,22 +300,21 @@ def _money_text(value: Decimal) -> str:
     return f"{sign}₹{whole}.{paise}"
 
 
-def _supplier_year_bases(
+def _supplier_bases_since(
     db: Session,
     invoice: Invoice,
     section: TaxWithholdingSection,
-    on_date: date,
+    start: date,
     company_id: int | None,
 ) -> Decimal:
     """Sum of the section base of this party's invoices of the same type (bills
-    from a supplier, or sales to a customer) in the tax year, up to and
-    including this one."""
-    year_start = datetime.combine(tax_year_start(on_date), datetime.min.time())
+    from a supplier, or sales to a customer) from ``start`` up to and including
+    this one."""
     query = db.query(Invoice).filter(
         Invoice.ledger_id == invoice.ledger_id,
         Invoice.voucher_type == invoice.voucher_type,
         Invoice.status == "active",
-        Invoice.invoice_date >= year_start,
+        Invoice.invoice_date >= datetime.combine(start, datetime.min.time()),
         Invoice.invoice_date <= invoice.invoice_date,
     )
     if company_id is not None:
@@ -348,7 +347,7 @@ def _excess_over_threshold(
         return None
     aggregate = Decimal(str(section.threshold_aggregate))
     bill_base = section_base(section, invoice)
-    year_total = _supplier_year_bases(db, invoice, section, on_date, company_id)
+    year_total = _supplier_bases_since(db, invoice, section, tax_year_start(on_date), company_id)
     before = year_total - bill_base
     above = max(ZERO, year_total - aggregate) - max(ZERO, before - aggregate)
     return money(above), year_total, aggregate
@@ -385,7 +384,9 @@ def suggest_tds_for_invoice(
 
     Payments (purchase bills): we decide, so the per-bill and tax-year
     thresholds of the section are checked against this supplier's bills, and
-    for purchase of goods only the part above the threshold is suggested.
+    for purchase of goods only the part above the threshold is suggested. A
+    "per month" threshold (rent) is checked against the supplier's bills dated
+    in the same calendar month, up to and including this one.
     """
     on_date = deduction_date(invoice.invoice_date, payment_date)
     bill_base = section_base(section, invoice)
@@ -433,17 +434,27 @@ def suggest_tds_for_invoice(
     elif invoice.voucher_type == "purchase":
         single = Decimal(str(section.threshold_single)) if section.threshold_single is not None else None
         aggregate = Decimal(str(section.threshold_aggregate)) if section.threshold_aggregate is not None else None
-        year_total = _supplier_year_bases(db, invoice, section, on_date, company_id)
+        year_total = _supplier_bases_since(db, invoice, section, tax_year_start(on_date), company_id)
         result["tax_year_total"] = float(year_total)
-        over_single = single is not None and bill_base > single
+        per_month = section.threshold_note == "per month"
+        single_total = bill_base
+        if per_month:
+            bill_day = as_date(invoice.invoice_date)
+            month = bill_day.strftime("%B %Y")
+            single_total = _supplier_bases_since(db, invoice, section, bill_day.replace(day=1), company_id)
+        over_single = single is not None and single_total > single
         over_aggregate = aggregate is not None and year_total > aggregate
         if single is None and aggregate is None:
             pass
         elif not over_single and not over_aggregate:
             parts = []
-            if single is not None:
-                per = "a month" if section.threshold_note == "per month" else "per bill"
-                parts.append(f"this bill ({_money_text(bill_base)}) is not above {_money_text(single)} {per}")
+            if single is not None and per_month:
+                parts.append(
+                    f"bills from this supplier in {month} ({_money_text(single_total)}) "
+                    f"are not above {_money_text(single)} a month"
+                )
+            elif single is not None:
+                parts.append(f"this bill ({_money_text(bill_base)}) is not above {_money_text(single)} per bill")
             if aggregate is not None:
                 parts.append(
                     f"bills from this supplier this tax year ({_money_text(year_total)}) "
@@ -456,6 +467,11 @@ def suggest_tds_for_invoice(
             reasons.append(
                 f"This bill takes the tax year's total to {_money_text(year_total)}, above {_money_text(aggregate)}. "
                 "Earlier bills this year may also need TDS."
+            )
+        elif over_single and single_total > bill_base:
+            reasons.append(
+                f"This bill takes the total for {month} to {_money_text(single_total)}, "
+                f"above {_money_text(single)} a month. Earlier bills that month may also need TDS."
             )
 
     suggestion = suggest_withholding(section, base, party_type, has_pan)
