@@ -227,7 +227,7 @@ def test_statement_email_shows_the_closing_balance_with_its_side(
 @pytest.mark.parametrize(
     ("recipients", "expected_message"),
     [
-        (0, "Due reminders sent to 0 ledgers"),
+        (0, "No due reminders needed"),
         (1, "Due reminders sent to 1 ledger"),
     ],
     indirect=["recipients"],
@@ -239,6 +239,22 @@ def test_bulk_reminders_message_matches_sent_count(client, monkeypatch, recipien
 
     assert response.status_code == 200, response.text
     assert response.json()["message"] == expected_message
+
+
+@pytest.mark.parametrize("reason", ["skipped", "failed"])
+def test_bulk_reminders_message_when_none_went_out(client, db_session, monkeypatch, recipients, reason):
+    deliver = MagicMock(side_effect=smtplib.SMTPServerDisconnected())
+    monkeypatch.setattr(mail, "_send_sync", deliver)
+    if reason == "skipped":
+        db_session.query(Buyer).update({"email": ""})
+        db_session.commit()
+
+    response = client.post("/api/email/due-reminders", json={})
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert (body["sent"], len(body[reason])) == ([], 3)
+    assert body["message"] == "No due reminders sent"
 
 
 def test_bulk_reminders_continue_after_a_failed_delivery(client, db_session, monkeypatch, recipients):

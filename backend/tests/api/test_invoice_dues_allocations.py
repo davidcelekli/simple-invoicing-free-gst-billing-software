@@ -298,6 +298,7 @@ def test_due_reminders_skip_ledger_whose_net_is_zero(client, db_session):
 
     assert response.status_code == 200, response.text
     body = response.json()
+    assert body["message"] == "No due reminders sent"
     assert body["sent"] == []
     assert len(body["skipped"]) == 1
     assert body["skipped"][0]["reason_code"] == "net_payable_offset"

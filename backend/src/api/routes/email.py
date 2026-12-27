@@ -789,8 +789,14 @@ async def send_due_reminders(
 
     sent_count = len(sent)
     ledger_label = "ledger" if sent_count == 1 else "ledgers"
+    if sent_count:
+        message = f"Due reminders sent to {sent_count} {ledger_label}"
+    elif skipped or failed:
+        message = "No due reminders sent"
+    else:
+        message = "No due reminders needed"
     return {
-        "message": f"Due reminders sent to {sent_count} {ledger_label}",
+        "message": message,
         "sent": sent,
         "skipped": skipped,
         "failed": failed,
