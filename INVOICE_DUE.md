@@ -56,6 +56,8 @@ Supported filters:
 
 The dues page is backed by `GET /invoices/dues`. It lists what customers owe; with `voucher_type=purchase` (the **Bills to pay** tab, `/invoice-dues?tab=payable`) it lists supplier bills still to pay.
 
+The totals in its `summary` add up what is still open (`remaining_amount`), as `GET /invoices/dues/ageing` does. A part-paid invoice counts only for the rest.
+
 ## Notes
 
 - Relative due dates are anchored to invoice date because that was the explicit product decision.

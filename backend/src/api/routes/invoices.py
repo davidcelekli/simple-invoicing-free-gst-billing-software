@@ -901,8 +901,12 @@ def list_due_invoices(
             item.ledger_payable_amount = payable
             item.ledger_net_receivable = round(receivable - payable, 2)
 
-        total_listed = sum((Decimal(str(invoice.total_amount or 0)) for invoice in outstanding_invoices), Decimal("0"))
-        visible_page_total = sum((Decimal(str(item.total_amount or 0)) for item in items), Decimal("0"))
+        # What is still open, as in the ageing summary: a part-paid invoice counts for the rest.
+        def open_total(invoices):
+            return sum((Decimal(str(payment_summaries[invoice.id].remaining_amount or 0)) for invoice in invoices), Decimal("0"))
+
+        total_listed = open_total(outstanding_invoices)
+        visible_page_total = open_total(paged_invoices)
 
         return PaginatedInvoiceOut(
             items=items,

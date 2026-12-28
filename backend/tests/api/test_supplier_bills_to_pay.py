@@ -215,3 +215,48 @@ def test_each_company_lists_its_own_bills(client, db_session, shared_hosting, ac
 @pytest.mark.parametrize("path", [DUES, AGEING])
 def test_an_unknown_voucher_type_is_refused(client, path):
     assert client.get(path, params={"voucher_type": "payment"}).status_code == 422
+
+
+@pytest.mark.parametrize("kind,money,side", [("sales", "receipt", "debit_total"), ("purchase", "payment", "credit_total")])
+def test_the_totals_count_only_the_rest_of_a_part_paid_bill(client, kind, money, side):
+    """10,000 with 7,000 paid and 5,000 unpaid: 8,000 is open, not 15,000."""
+    party = create_ledger(client, "Party")
+    part_paid = _bill(client, party, 10000, due=-5, kind=kind)
+    unpaid = _bill(client, party, 5000, due=-3, kind=kind)
+    _pay(client, party, 7000, [(part_paid, 7000, {})], kind=money)
+
+    body = _ok(client.get(DUES, params={"voucher_type": kind}))
+    assert [(b["total_amount"], b["outstanding_amount"]) for b in body["items"]] == [(10000, 3000), (5000, 5000)]
+    summary = body["summary"]
+    assert (summary["total_listed"], summary["active_total"], summary[side]) == (8000, 8000, 8000)
+    assert summary["credit_total"] + summary["debit_total"] == 8000
+    assert summary["visible_page_total"] == 8000
+    assert _ok(client.get(AGEING, params={"voucher_type": kind}))["total_remaining"] == 8000
+
+    # One bill a page: the page has its own total, the list keeps its total.
+    for page, bill, still_open in [(1, part_paid, 3000), (2, unpaid, 5000)]:
+        body = _ok(client.get(DUES, params={"voucher_type": kind, "page": page, "page_size": 1}))
+        assert [b["id"] for b in body["items"]] == [bill["id"]]
+        assert (body["summary"]["visible_page_total"], body["summary"]["total_listed"]) == (still_open, 8000)
+
+
+def test_the_totals_leave_out_tds_and_credit_notes(client, db_session):
+    section = add_sections(db_session)["prof"]
+    enable_purchase_tds(db_session, client=client)
+    party = create_ledger(client, "BuildCo Pvt Ltd", pan="AABCB1234C", party_type="company")
+    withheld = _bill(client, party, 50000, due=-10)
+    returned = _bill(client, party, 100, due=-5, quantity=10)
+    _pay(client, party, 20000, [(withheld, 20000, {"tds_amount": 5000, "tds_section_id": section.id})])
+    _ok(client.post("/api/credit-notes/", json={
+        "ledger_id": party,
+        "invoice_ids": [returned["id"]],
+        "credit_note_type": "return",
+        "direction": "inward",
+        "supplier_credit_note_number": "CN-1",
+        "supplier_credit_note_date": _day(0),
+        "items": [{"invoice_id": returned["id"], "invoice_item_id": returned["items"][0]["id"], "quantity": 3}],
+    }), 201)
+
+    # 50,000 - 20,000 - 5,000 TDS = 25,000 and 1,000 - 300 = 700
+    summary = _to_pay(client)["summary"]
+    assert (summary["total_listed"], summary["visible_page_total"]) == (25700, 25700)
